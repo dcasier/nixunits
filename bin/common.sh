@@ -173,7 +173,8 @@ ovs_port_exists() {
 
     ifindex=$(ovs-vsctl --if-exists get Interface "$iface" ifindex)
 
-    if [ "${ifindex:-0}" -eq 0 ] && [ "$fix" = "true" ]; then
+    # only a port known to OVS can be repaired (no row: nothing to fix)
+    if [ -n "$ifindex" ] && [ "$ifindex" -eq 0 ] && [ "$fix" = "true" ]; then
       ovs-vsctl set Interface "$iface" type=dummy
       ovs-vsctl set Interface "$iface" type=internal
 

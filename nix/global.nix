@@ -4,15 +4,31 @@ let
 
   # SRC[:DST[:OPTS]] -> --bind[-ro]=SRC:DST[:OPTS]
   # (nspawn has no "ro" bind option: read-only needs --bind-ro=)
-  bindArg = b: let
+  # nixunits extension: owneridmap=UID, UID being the owner of DST inside the
+  # container. nspawn only gets "owneridmap"; start-pre creates DST with that
+  # owner (see bindOwner), nspawn maps it to the host owner of SRC.
+  bindOwnerUid = o: let m = builtins.match "owneridmap=([0-9]+)" o; in
+    if m == null then null else head m;
+  bindParts = b: let
     parts = splitString ":" b;
     src = elemAt parts 0;
+  in {
+    inherit src;
     dst = if length parts > 1 then elemAt parts 1 else src;
     opts = if length parts > 2 then splitString "," (elemAt parts 2) else [];
+  };
+  bindArg = b: let
+    inherit (bindParts b) src dst opts;
     ro = elem "ro" opts;
-    rest = filter (o: o != "ro") opts;
+    rest = map (o: if bindOwnerUid o != null then "owneridmap" else o)
+      (filter (o: o != "ro") opts);
   in "--bind${optionalString ro "-ro"}=${src}:${dst}"
      + optionalString (rest != []) ":${concatStringsSep "," rest}";
+  # "DST=UID" for a bind declared with owneridmap=UID, null otherwise
+  bindOwner = b: let
+    inherit (bindParts b) dst opts;
+    uids = filter (u: u != null) (map bindOwnerUid opts);
+  in if uids == [] then null else "${dst}=${head uids}";
   unitConf = name: "${pathContainers}/${name}/unit.conf";
   pathRoot = name: "${pathContainers}/${name}/root";
   pathContainers = "${pathVar}/containers";
@@ -220,6 +236,7 @@ let
         IP4ROUTE=${cfg.network.ip4route}
         IP6ROUTE=${cfg.network.ip6route}
         NAME=${name}
+        BIND_OWNERS="${concatStringsSep " " (filter (o: o != null) (map bindOwner cfg.bind))}"
         ${optionalString (extraFile != null) "EXTRA_FILE=${extraFile}"}
         ${optionalString (nftFile != null) "NFT_FILE=${nftFile}"}
         ${optionalString (cfg.preCheckNetReadyScript != null) "CHECK_NET_READY=${cfg.preCheckNetReadyScript}"}

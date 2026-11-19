@@ -36,10 +36,13 @@ interface_check() {
   fi
 }
 
+# $3: "" (plain bind: the source is given to the container root),
+#     "keep" (idmapped bind: the source keeps its host owner),
+#     UID (owneridmap=UID: the target is created with this container owner)
 owner_fix() {
-    local dst="$1" src="$2"
+    local dst="$1" src="$2" idmap="${3:-}"
     local root="$UNIT_DIR/root"
-    local rest="${dst#/}" cur="" comp link uid target hops=0
+    local rest="${dst#/}" cur="" comp link uid target want ok hops=0
 
     # Symlinks are resolved inside the container root, never on the host
     # (e.g. /var/run -> /run must give root/run, not the host's /run)
@@ -51,7 +54,10 @@ owner_fix() {
             ..) cur="${cur%/*}"; continue;;   # can't climb above the root
         esac
 
-        if [ -z "$rest" ]; then
+        want="$UID_ROOT"
+        if [ -z "$rest" ] && [ "$idmap" = keep ]; then
+          continue
+        elif [ -z "$rest" ] && [ -z "$idmap" ]; then
           target="$src"
         else
           if [ -L "$root$cur/$comp" ]; then
@@ -67,12 +73,23 @@ owner_fix() {
           fi
           cur="$cur/$comp"
           target="$root$cur"
+          # owneridmap=UID: the target itself (resolved like the other
+          # components) must exist with that container owner, which nspawn
+          # maps to the host owner of the source
+          if [ -z "$rest" ]; then
+            want=$(( UID_ROOT + idmap ))
+          fi
         fi
         uid=$(stat -c '%u' "$target" 2>/dev/null || echo -1)
-        if (( uid < UID_ROOT || uid > MAX_UID )); then
-            log_msg "chown $UID_ROOT:$UID_ROOT $target"
+        if [ "$want" = "$UID_ROOT" ]; then
+            ok=$(( uid >= UID_ROOT && uid <= MAX_UID ))
+        else
+            ok=$(( uid == want ))
+        fi
+        if (( ! ok )); then
+            log_msg "chown $want:$want $target"
             mkdir -p "$target"
-            chown "$UID_ROOT":"$UID_ROOT" "$target"
+            chown "$want":"$want" "$target"
         fi
     done
 }
@@ -92,16 +109,29 @@ for arg_ in $NSPAWN_ARGS; do
         --bind=*|--bind-ro=*)
             val="${arg_#--bind*=}"
 
+            opts=""
             if [[ "$val" == *:* ]]; then
                 src="${val%%:*}"
                 dst="${val#*:}"
+                [[ "$dst" == *:* ]] && opts="${dst#*:}"
                 dst="${dst%%:*}" # strip options (SRC:DST:ro)
             else
                 src="$val"
                 dst="$val"
             fi
 
-            owner_fix "$dst" "$src"
+            # ID-mapped bind: the source keeps its host owner
+            bind_idmap=""
+            case ",$opts," in
+                *,idmap,*|*,rootidmap,*|*,owneridmap,*)
+                    bind_idmap="keep"
+                    for owner_ in ${BIND_OWNERS:-}; do
+                        [ "${owner_%=*}" = "$dst" ] && bind_idmap="${owner_##*=}"
+                    done
+                    ;;
+            esac
+
+            owner_fix "$dst" "$src" "$bind_idmap"
             ;;
     esac
 done

@@ -230,6 +230,11 @@ Enabled:
 in {
   bind = [
     "/srv/logs:/var/log/service:ro"
+    # the owner of /work in the container (uid 1000) is the host owner of
+    # the source: files keep their host owner (systemd >= 256). Only that
+    # uid and the gid of the same number are mapped: the container user
+    # needs a primary group with gid 1000 too, or it cannot create files.
+    # "/home/me/dev:/work:owneridmap=1000"
   ];
   caps_allow = [ "CAP_NET_ADMIN" ];
 

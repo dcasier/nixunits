@@ -231,6 +231,12 @@ Activé :
 in {
   bind = [
     "/srv/logs:/var/log/service:ro"
+    # le propriétaire de /work dans le conteneur (uid 1000) est le
+    # propriétaire de la source sur l'hôte : les fichiers gardent leur
+    # propriétaire hôte (systemd >= 256). Seuls cet uid et le gid de même
+    # numéro sont traduits : l'utilisateur du conteneur doit aussi avoir
+    # un groupe principal de gid 1000, sinon il ne peut rien créer.
+    # "/home/moi/dev:/work:owneridmap=1000"
   ];
   caps_allow = [ "CAP_NET_ADMIN" ];
 
