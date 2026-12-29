@@ -126,7 +126,7 @@ uid_alloc() {
     if [ -z "$UID_SHIFT_INDEX" ]; then
       UID_SHIFT_INDEX=$(awk '/^__FREE__/ {print $2; exit}' "$UID_INV")
       if [ -n "$UID_SHIFT_INDEX" ]; then
-          sed -i "0,/^__FREE__/s//${id} ${UID_SHIFT_INDEX}/" "$UID_INV"
+          sed -i "0,/^__FREE__ .*/s//${id} ${UID_SHIFT_INDEX}/" "$UID_INV"
       else
         last_uid=$(awk '{print $2}' "$UID_INV" | tail -1)
         UID_SHIFT_INDEX=$((last_uid + 1))

@@ -20,6 +20,31 @@ interface_clean() {
 
 log_block_msg "### nixunits STOP POST"
 
+# start-pre refused (previous container still running): nothing of ours to
+# clean, and the interfaces belong to that container
+if [ -e "/run/nixunits/$NAME.refused" ]; then
+  rm -f "/run/nixunits/$NAME.refused"
+  log_block_msg "### nixunits STOP POST END (start refused)"
+  exit 0
+fi
+
+# nspawn is gone. If it was killed (SIGKILL), it could not terminate the
+# container, whose payload runs in a scope of its own: do it here.
+for _ in $(seq 1 10); do
+  container_alive "$NAME" || break
+  sleep 0.2
+done
+if container_alive "$NAME"; then
+  log_msg "Container $NAME still running after nspawn exit: kill it"
+  for scope_ in "$NAME.scope" "machine-$NAME.scope"; do
+    systemctl kill --signal=SIGKILL "$scope_" 2>/dev/null || true
+  done
+  for _ in $(seq 1 50); do
+    container_alive "$NAME" || break
+    sleep 0.2
+  done
+fi
+
 # machine-<id>.scope (systemd <= 258) or <id>.scope (systemd >= 259)
 for _unit in "nixunits-network@${NAME}.service" "machine-${NAME}.scope" "${NAME}.scope"; do
   systemctl reset-failed "$_unit" 2>/dev/null || true

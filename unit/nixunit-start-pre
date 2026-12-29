@@ -23,6 +23,7 @@ interface_check() {
     if [ -n "$OVS_BRIDGE" ]; then
       log_msg "Create OVS interface - $INTERFACE - "
       ovs_port_add "$INTERFACE"
+      iface_wait_udev "$INTERFACE"
     fi
   fi
   if [ "$MV" != "" ]; then
@@ -33,6 +34,7 @@ interface_check() {
       if [ -n "$MV_VRID" ]; then
         ip link set dev "$MV" address "$(printf "00:00:5e:00:02:%02x" "$MV_VRID")"
       fi
+    iface_wait_udev "$MV"
   fi
 }
 
@@ -99,6 +101,21 @@ owner_fix() {
 ###############################################################################
 
 log_block_msg "### nixunits START PRE"
+
+# The previous instance must be gone: a container left running (nspawn
+# killed, its payload runs in a scope of its own) holds the scope name, its
+# UID range and its interfaces. Refuse; stop-post leaves it untouched.
+mkdir -p /run/nixunits
+rm -f "/run/nixunits/$ID.refused"
+if container_alive "$ID"; then
+  log_msg "ERROR: container $ID is still running (previous instance not stopped)."
+  log_msg "       Stop it with: machinectl terminate $ID"
+  touch "/run/nixunits/$ID.refused"
+  exit 1
+fi
+for scope_ in "$ID.scope" "machine-$ID.scope"; do
+  systemctl reset-failed "$scope_" 2>/dev/null || true
+done
 
 for iface in $(interfaces_list); do
   interface_check "$iface"

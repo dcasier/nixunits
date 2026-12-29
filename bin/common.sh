@@ -344,9 +344,43 @@ shell_netns() {
 }
 
 unit_dir() { id_check "$1"; echo "$PATH_CONTAINERS/$1"; }
+# UID base of the container. nspawn (--private-users=pick) reads it from the
+# owner of the container root and may move to another range when that one is
+# busy (then chowns the whole root): the root is the reference, the uidmap
+# index only allocates the range of a new container.
 uid_root() {
+  local root base skip
+  root="$(unit_dir "$1")/root"
+  if [ -d "$root" ]; then
+    base=$(stat -c '%u' "$root")
+    if (( base > 0 && base % 65536 == 0 )); then
+      echo "$base"
+      return 0
+    fi
+  fi
   skip="$(awk -v id="$1" '$1==id {print $2}' "$UID_INV")"
-  [ "$skip" != "" ] && echo $(( $skip * 65536))
+  [ "$skip" != "" ] && echo $(( skip * 65536 ))
+}
+
+# Container still running: machine registered, or its scope still active
+# (<id>.scope since systemd 259, machine-<id>.scope before)
+container_alive() {
+  local s st
+  machinectl show "$1" >/dev/null 2>&1 && return 0
+  for s in "$1.scope" "machine-$1.scope"; do
+    st=$(systemctl show -p ActiveState --value "$s" 2>/dev/null || true)
+    case "$st" in
+      active|activating|deactivating|reloading) return 0;;
+    esac
+  done
+  return 1
+}
+
+# nspawn refuses an interface udev has not initialized yet ("Network
+# interface ... is not initialized yet"): wait for it after creating it
+iface_wait_udev() {
+  udevadm wait --timeout=10 "/sys/class/net/$1" 2>/dev/null \
+    || log_msg "WARNING: interface $1 not initialized by udev after 10s"
 }
 
 unit_conf() { echo "$(unit_dir "$1")/unit.conf"; }

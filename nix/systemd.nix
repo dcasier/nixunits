@@ -32,6 +32,11 @@ let
     # which asks the container for an orderly shutdown (--kill-signal), as in
     # systemd-nspawn@.service. Remaining processes die with the container init.
     TimeoutStopSec = "2min";
+    # At that timeout, a second SIGTERM (nspawn: "immediate termination",
+    # it kills the container and terminates its scope) instead of SIGKILL,
+    # which would leave the container running in its scope. A stop sent
+    # during early boot is lost (NixOS stage 2 ignores the halt signal).
+    FinalKillSignal = "SIGTERM";
     Type = "notify";
   };
 
